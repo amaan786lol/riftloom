@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#080f1e">
+<title>Riftloom</title>
+<meta name="claude:search" content="Playable browser build of Riftloom, a pixel-art tower defense game where you build towers on a floating island and loop the enemy road around a tower with Roadweave. The original Python and Pygame-CE game runs in the page through Pyodide, full screen and touch friendly for phones in landscape. Like a mobile tower defense app or a retro web game.">
+<style>
+:root{color-scheme:dark}
+html,body{height:100%;margin:0;background:#080f1e;color:#eef3ff;font:16px/1.5 system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#stage{position:fixed;inset:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:grid;place-items:center}
+canvas{display:block;width:min(100%,calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));aspect-ratio:16/9;height:auto;image-rendering:pixelated;outline:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;text-align:center;padding:24px;background:#11213f}
+#load h1{font:700 clamp(36px,8vw,64px)/1 "Courier New",monospace;color:#ffcc67;margin:0 0 12px;letter-spacing:2px}
+#load p{margin:0 0 16px;color:#b4c2e0}
+#bar{width:min(320px,80vw);height:10px;background:#0b1630;border:1px solid #2c4372;border-radius:6px;overflow:hidden;margin:0 auto}
+#bar i{display:block;height:100%;width:0;background:#5fe0d0;transition:width .2s}
+#go{margin-top:8px;min-height:52px;padding:0 32px;border-radius:12px;border:0;background:#ffcc67;color:#11213f;font:700 20px "Courier New",monospace;cursor:pointer}
+#go:focus-visible{outline:3px solid #5fe0d0;outline-offset:3px}
+#err{color:#ff8a8a;max-width:60ch;white-space:pre-wrap;font-size:14px}
+#back{position:fixed;left:calc(env(safe-area-inset-left) + 8px);bottom:calc(env(safe-area-inset-bottom) + 8px);min-width:56px;min-height:44px;border-radius:10px;border:1px solid #2c4372;background:rgba(11,22,48,.85);color:#eef3ff;font:700 15px system-ui,sans-serif;display:none;z-index:3}
+#back:focus-visible{outline:3px solid #5fe0d0}
+#rotate{position:fixed;inset:0;display:none;place-items:center;text-align:center;background:#11213f;z-index:4;padding:24px}
+#rotate b{display:block;font:700 28px "Courier New",monospace;color:#ffcc67;margin-bottom:8px}
+@media (orientation:portrait) and (max-width:700px){body.ready #rotate{display:grid}}
+@media(prefers-reduced-motion:reduce){#bar i{transition:none}}
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="canvas" width="1152" height="648" tabindex="0"></canvas></div>
+<button id="back" aria-label="Back or cancel (Esc)">Back</button>
+<div id="rotate"><div><b>Turn your phone</b>Riftloom plays in landscape.</div></div>
+<div id="load"><div>
+  <h1>RIFTLOOM</h1>
+  <p id="msg">Loading Python…</p>
+  <div id="bar"><i id="fill"></i></div>
+  <p id="err"></p>
+  <button id="go" hidden>Tap to play</button>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
+<script>
+{
+const FILES="assets_gen/__init__.py assets_gen/audio.py assets_gen/cover.py assets_gen/creatures.py assets_gen/ink.py assets_gen/terrain.py assets_gen/turrets.py data/__init__.py data/balance.py data/lands.py game/__init__.py game/app.py game/board.py game/checks.py game/combat.py game/effects.py game/enemies.py game/hud.py game/match.py game/menus.py game/renderer.py game/towers.py game/waves.py game/weave.py game/widgets.py game/window.py".split(" ");
+const $=id=>document.getElementById(id);
+const step=(t,p)=>{$("msg").textContent=t;$("fill").style.width=p+"%"};
+
+const BOOT=`
+import asyncio, pygame as pg
+from pyodide.ffi import create_once_callable
+from js import requestAnimationFrame, performance
+from assets_gen.terrain import HEIGHT, WIDTH
+from game.window import handle, logical, present, viewport
+
+def frame():
+    f = asyncio.get_event_loop().create_future()
+    requestAnimationFrame(create_once_callable(lambda t: f.done() or f.set_result(t)))
+    return f
+
+async def run():
+    pg.display.init()
+    window = pg.display.set_mode((WIDTH, HEIGHT))
+    pg.display.set_caption("Riftloom")
+    from game.app import App
+    canvas = pg.Surface((WIDTH, HEIGHT))
+    app = App()
+    app.draw(canvas)
+    present(window, canvas, viewport(window.get_size()))
+    ready()
+    last = performance.now()
+    while app.running:
+        await frame()
+        now = performance.now()
+        dt = min(0.10, (now - last) / 1000.0)
+        last = now
+        rect = viewport(window.get_size())
+        for event in pg.event.get():
+            handle(app, event, rect)
+        if not app.running:
+            app.running = True
+            app.goto("title")
+        app.mouse = logical(pg.mouse.get_pos(), rect)
+        app.update(dt)
+        app.draw(canvas)
+        present(window, canvas, rect)
+        set_screen(app.screen)
+
+await run()
+`;
+
+(async()=>{
+ try{
+  step("Loading Python…",10);
+  const py=await loadPyodide();
+  step("Loading Pygame…",45);
+  await py.loadPackage("pygame-ce");
+  step("Loading the game…",75);
+  py.FS.mkdirTree("/rift/game");py.FS.mkdirTree("/rift/data");py.FS.mkdirTree("/rift/assets_gen");
+  let n=0;
+  await Promise.all(FILES.map(async f=>{
+   const r=await fetch(f);if(!r.ok)throw new Error("Missing "+f);
+   py.FS.writeFile("/rift/"+f,await r.text());
+   step("Loading the game…",75+20*(++n/FILES.length));
+  }));
+  py.runPython("import sys,os;sys.path.insert(0,'/rift');os.chdir('/rift')");
+  py.canvas.setCanvas2D($("canvas"));
+  step("Drawing the island…",97);
+  py.globals.set("ready",()=>{step("Ready",100);$("bar").hidden=true;$("go").hidden=false;$("go").focus()});
+  let shown="";
+  py.globals.set("set_screen",s=>{if(s!==shown){shown=s;$("back").style.display=s==="play"?"block":"none"}});
+  await py.runPythonAsync(BOOT);
+ }catch(e){
+  console.error(e);
+  $("err").textContent="Couldn't start: "+(e.message||e).toString().split("\n").slice(-4).join("\n");
+ }
+})();
+
+const esc=()=>{
+ const c=$("canvas");
+ for(const t of["keydown","keyup"])c.dispatchEvent(new KeyboardEvent(t,{key:"Escape",code:"Escape",keyCode:27,which:27,bubbles:true}));
+ c.focus();
+};
+$("back").addEventListener("click",esc);
+$("go").addEventListener("click",async()=>{
+ $("load").remove();document.body.classList.add("ready");$("canvas").focus();
+ try{await document.documentElement.requestFullscreen({navigationUI:"hide"});await screen.orientation?.lock?.("landscape")}catch{}
+});
+$("canvas").addEventListener("contextmenu",e=>e.preventDefault());
+}
+</script>
+</body>
+</html>
