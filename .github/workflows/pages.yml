@@ -25,7 +25,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir _site
-          cp web/index.html _site/
+          cp web/index.html web/widget.png _site/
           cp -r game data assets_gen _site/
           find _site -name __pycache__ -prune -exec rm -rf {} +
           touch _site/.nojekyll
